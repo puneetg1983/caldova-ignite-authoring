@@ -1,0 +1,47 @@
+name: Deploy Caldova
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: caldova-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.repository.fork && github.ref == 'refs/heads/main' && vars.CALDOVA_DEPLOYMENT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish app
+        run: |
+          dotnet publish CaldovaRetailOps.csproj --configuration Release --output "$RUNNER_TEMP/caldova"
+          cd "$RUNNER_TEMP/caldova"
+          zip -qr "$RUNNER_TEMP/caldova.zip" .
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.CALDOVA_DEPLOYMENT).clientId }}
+          tenant-id: ${{ fromJSON(vars.CALDOVA_DEPLOYMENT).tenantId }}
+          subscription-id: ${{ fromJSON(vars.CALDOVA_DEPLOYMENT).subscriptionId }}
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ fromJSON(vars.CALDOVA_DEPLOYMENT).appName }}
+          package: ${{ runner.temp }}/caldova.zip
+      - name: Verify health and catalog
+        env:
+          APP_URL: ${{ fromJSON(vars.CALDOVA_DEPLOYMENT).appUrl }}
+        run: |
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 "$APP_URL/api/health" |
+            jq -e '.status == "ok" and .service == "caldova-retail-ops"'
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 "$APP_URL/api/search?page=1" |
+            jq -e '.products | length > 0'

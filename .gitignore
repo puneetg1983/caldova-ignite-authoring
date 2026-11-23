@@ -4,5 +4,6 @@ obj/
 .vs/
 publish/
 .playwright-mcp/
+.azure/
 
 *.docx

@@ -1,8 +1,6 @@
 // Caldova Retail Ops - ASP.NET Core Web API.
 //
-// Deployed to Azure App Service via Run From Package (Run From Zip). A
-// static HTML/CSS/JS frontend lives in wwwroot and calls these JSON
-// endpoints.
+// A static HTML/CSS/JS frontend lives in wwwroot and calls these JSON endpoints.
 
 using CaldovaRetailOps.Services;
 

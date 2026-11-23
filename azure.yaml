@@ -1,0 +1,17 @@
+name: caldova-retail-ops
+hooks:
+  preprovision:
+    shell: pwsh
+    run: |
+      & (Join-Path $PWD 'scripts\configure-fork.ps1') -Phase Prepare
+    interactive: true
+  postdeploy:
+    shell: pwsh
+    run: |
+      & (Join-Path $PWD 'scripts\configure-fork.ps1') -Phase Connect
+    interactive: true
+services:
+  web:
+    project: .
+    language: dotnet
+    host: appservice

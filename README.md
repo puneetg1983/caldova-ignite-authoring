@@ -1,9 +1,301 @@
-# Caldova Retail Ops
+# Caldova Retail Ops: self-guided Ignite lab
 
 Caldova Retail Co. designs and sells gear for trail, camp, and everyday
 adventure. This repository is the storefront and lightweight operations
 dashboard our team uses to browse the product catalog, search for items,
 review daily sales, and manage checkout and recommendations.
+
+This is the **Azure SRE Agent** module of Microsoft Ignite LAB720. Deploy the
+storefront in your own Azure subscription, investigate a deliberately broken
+product search, verify the fix, and build a cost review and a live health report.
+You don't need a lab virtual machine or an event account.
+
+## 1. Fork the repository and deploy the lab
+
+### Prerequisites
+
+- A GitHub.com account that can create a fork and enable GitHub Actions with
+  GitHub-hosted runners. Some enterprise-managed accounts require an
+  organization-owned fork.
+- [Git](https://git-scm.com/downloads), the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0),
+  the [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
+  [GitHub CLI (`gh`)](https://cli.github.com/), and
+  [PowerShell 7 (`pwsh`)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell).
+- An Azure subscription where you can create resource groups, register resource
+  providers, and assign Azure roles. Use **Owner**, or **Contributor** plus
+  **Role Based Access Control Administrator** at subscription scope. You also
+  need quota for a Windows B1 App Service plan in an
+  [Azure SRE Agent region](https://learn.microsoft.com/azure/sre-agent/supported-regions).
+- An Azure tenant that allows GitHub Actions OpenID Connect (OIDC) sign-in from
+  your fork. Some corporate tenants allow only repositories in approved GitHub
+  enterprises.
+
+> [!IMPORTANT]
+> This lab creates **billable resources**, including a Basic App Service plan,
+> Application Insights availability tests, Log Analytics, and an Azure SRE Agent
+> with an always-on charge. Use a dedicated lab environment, not a production
+> resource group. Follow [cleanup](#cleanup) when you're done.
+
+From a directory outside an existing Git checkout, sign in once, then fork,
+clone, and deploy. If you already have a fork, clone it instead.
+
+```powershell
+gh auth login
+azd auth login
+gh repo fork puneetg1983/caldova-ignite-authoring --clone
+cd caldova-ignite-authoring
+azd up -e caldova-lab --location westus3
+```
+
+Choose your subscription when prompted. `azd up` creates `rg-caldova-lab`,
+provisions the lab, publishes the storefront from your checkout, and links
+GitHub Actions to your fork. There are no secrets, workflow variables, or
+App Service deployment settings to enter manually. Choose a different
+environment name if the resource group already exists. If Azure reports a
+quota error, choose a region that supports SRE Agent and has Windows B1 quota
+in your subscription.
+
+Use `azd env get-values` to find:
+
+| Output | What to do with it |
+| --- | --- |
+| `SERVICE_WEB_ENDPOINT_URL` | Open the storefront. Use this exact URL; the hostname is generated. |
+| `AZURE_SRE_AGENT_URL` | Open your agent, or find `AZURE_SRE_AGENT_NAME` at <https://sre.azure.com>. |
+| `AZURE_RESOURCE_GROUP` | Use this group when checking Azure scope or troubleshooting provisioning. |
+
+Open the storefront, select **Catalog**, and confirm that browsing works.
+Product-name search is deliberately broken. Leave it broken until exercise 7.
+
+### How the fork deploys
+
+After your initial deployment, **Deploy Caldova** runs when you merge to
+your fork's `main`. It publishes the app and checks health and catalog
+browsing; it does not reprovision Azure resources. Azure trusts a short-lived
+GitHub token from your fork's `main` only, with deploy permission on the lab app.
+You can also run the workflow manually under **Actions**, but you don't need
+to run it before starting the lab. The initial `azd up` deploys locally; GitHub
+Actions authentication is checked when the workflow runs.
+
+If GitHub setup fails, check `gh auth status`, admin access to the fork, and
+whether your organization's policy allows GitHub Actions and the default
+OpenID Connect (OIDC) subject format. Rerun `azd up` to finish setup before
+starting the investigation. For a local-only deployment
+from an upstream clone, set `CALDOVA_SKIP_GITHUB=true` in your shell before
+`azd up`. Without Actions, ship a local repair with `azd deploy web`.
+
+If the workflow fails at Azure login with `AADSTS7002381`, your Azure tenant
+doesn't allow OIDC from that fork. Use a fork in an approved GitHub enterprise,
+or a subscription in a tenant that permits your fork. You can still complete
+the lab without automatic deployment: apply the repair in your local checkout
+and run `azd deploy web` using your Azure sign-in.
+
+## 2. Open Azure SRE Agent
+
+Sign in at <https://sre.azure.com> using the Azure account that deployed the lab.
+Open the agent named by `AZURE_SRE_AGENT_NAME`. Keep **Quickstart** open in the
+context wizard. If it has closed, look for **Operations hub > Overview >
+Complete setup**. If you can't see the agent, check your directory, subscription,
+and the **SRE Agent Administrator** assignment on this agent.
+
+## 3. Review the Azure resources and logs
+
+Under **Azure resources > Show details**, check that the managed scope is your
+lab resource group. Don't add the subscription or other resource groups. Under
+**Logs > Show details**, confirm **Application Insights** and **Log Analytics**
+are connected. Resource scope tells the agent what it can inspect; logs tell it
+what actually happened. Browse the app to generate traffic, and allow a few
+minutes for telemetry to arrive.
+
+## 4. Connect your fork as source context
+
+In the context wizard, select **Code > + > GitHub**. Paste your fork's GitHub URL,
+not the upstream URL. Choose **OAuth**, select **Sign in to GitHub**, and review
+and authorize the connection with your GitHub account. Select the fork under
+**Add repositories**, save, and confirm it appears under **Code > Show details**.
+If the wizard is already closed, look under **Build + setup > Code Access**.
+
+Code Access lets the agent read source. It does not automatically grant it
+permission to open pull requests. Use a
+[GitHub connector](https://learn.microsoft.com/azure/sre-agent/github-connector)
+if you want the agent to open a PR and your account policy allows it, or apply
+the proposed patch yourself. Approve only operations on the lab fork.
+
+## 5. Review the Getting started thread
+
+Select **Done and go to agent**. Review the **Getting started** thread, the
+application summary, architecture, and health findings. Answer the agent's
+questions. If no onboarding thread appears, start a new chat and ask:
+
+```text
+What is this app about, and what can customers do with it?
+```
+
+Spend up to five minutes here. If the agent is still answering, move to an
+independent exercise and come back. Don't submit duplicate requests.
+
+## 6. Inspect the web app configuration
+
+Select **New chat** rather than reusing the onboarding thread:
+
+```text
+List the configuration of the Caldova App Service and provide the full HTTPS link to its website.
+```
+
+Review the settings and open the URL in another browser tab. Bookmark it.
+If the agent doesn't provide a working link, use `SERVICE_WEB_ENDPOINT_URL` or
+open the **App Service** (not the plan) in Azure Portal and use **Overview >
+Default domain**.
+
+## 7. Debug the product-search failure
+
+1. On the storefront, open **Catalog** and browse a page of products. Under
+   **Search by product name**, enter `jacket`. The app should show **500 -
+   Search failed** even though browsing works.
+
+   ![Product-name search fails while catalog browsing works](docs/lab-screenshots/search-failure.png)
+
+2. In a new agent chat, ask:
+
+   ```text
+   Product search fails with HTTP 500, but browsing works. Find out why using telemetry and the source in my fork. Propose a fix for the lab and explain how to verify that searching for jacket returns products. Don't change resources without my review.
+   ```
+
+3. Follow the investigation. If the agent proposes a code change, review the
+   patch, apply it in your fork (or review its PR), and merge it into the
+   fork's `main`. Wait for **Deploy Caldova** to succeed. If the agent proposes
+   a configuration-only mitigation, review it and apply it only to your lab.
+   Don't run `azd up` to ship a fix; provisioning reapplies the original lab settings.
+4. Refresh the storefront. Repeat the same `jacket` search and confirm it
+   returns **matching products**, not merely a successful HTTP status or an
+   empty result. Browse the catalog again. A PR or a green health endpoint
+   alone does not prove recovery.
+
+<details>
+<summary>Stuck after investigating? Show the cause and a configuration-only recovery</summary>
+
+`Catalog__AsOfDate` is set to `2026-12-15`, which selects a staged search index
+wave whose product list is not built. Browsing uses a separate data file. As a
+temporary mitigation, in the lab App Service's **Environment variables > App
+settings**, change `Catalog__AsOfDate` to `2026-11-01`, save, and allow the app
+to restart. Repeat the search. Don't simply remove the setting: today's date
+could still select the staged wave. A code fix should handle an incomplete wave
+without returning an empty result in place of the existing usable index.
+
+</details>
+
+Before moving on, explain in one sentence what failed and how your change
+restored search. If deployment is still running, start exercise 8 or 9 and
+return to verify recovery.
+
+## 8. Schedule a weekly cost review
+
+Create a new chat and send:
+
+```text
+Create a weekly scheduled task called "Weekly Caldova cost review" and run it once now. Review costs for my lab resource group, forecast next month, and recommend savings. Produce a self-contained HTML slide deck with charts, tables, and clear visuals for cost drivers, forecasts, and savings. Use available data, label estimates and assumptions, and do not change any Azure resources.
+```
+
+Answer the agent's questions. While the task is being created, start exercise 9.
+Once creation is confirmed, check **Automation > Weekly Caldova cost review**.
+If no run has started or is pending, select **Run task now** once. Open the
+latest **execution thread**, which is separate from the chat that created the
+task, then download and open the HTML result in your browser. A newly deployed
+lab may have little cost history or limited billing visibility; check that the
+report labels estimates and missing data instead of making up costs.
+
+## 9. Create a live traffic and health report
+
+1. Select **Live reports > + New report > Enter a custom response** and send:
+
+   ```text
+   Create a live report called "Caldova Traffic and Health" using 24 hours of connected telemetry. Before the metric cards, draw a dependency graph using Azure service SVG icons inside circular health-colored rings, not text-only rectangles. Include a legend; label unknown health and inferred connections. Where supported, make nodes clickable for service health and metrics/logs; do not invent links. Below, show request counts, failure rate, response times, top requested/failing URLs, and geography where available. Use interactive charts and filters where supported, use a responsive layout, label missing data, and keep it read-only.
+   ```
+
+2. Answer follow-up questions. Review the save approval and allow only the
+   expected read-only telemetry tools. While the report is being saved, return
+   to the cost task or finish verifying the search fix.
+3. Open **Live reports > Caldova Traffic and Health**. Check the dependency
+   graph and legend, then try any node drill-downs and chart filters. Details can
+   appear below the graph. Note any unsupported interactions rather than assuming
+   they're wired up. Use **Open authoring thread** to refine the existing report,
+   not create a duplicate.
+
+   ![Example report with dependency and traffic views](docs/lab-screenshots/livereport-top.png)
+
+If charts are empty, browse and search the app and wait for ingestion. Health
+rings reflect observed telemetry, not a separate Azure Resource Health check.
+The 24-hour view can still show earlier failures after you fix search. Use new
+requests to verify recovery.
+
+## 10. Review agent usage and its active-flow limit
+
+1. Open **Build + setup > Monitor > Agent consumption** (or **Settings >
+   Agent consumption** in the earlier navigation). Locate **Monthly AAU
+   limit** and active-flow usage. AAUs are Agent Activity Units.
+2. Open **Change AAU allocation** to inspect the allowance, then **Cancel**
+   without changing it. This controls the agent's active work, not Azure
+   infrastructure costs or the separate fixed always-on charge.
+3. Compare daily and total use, the **Chats** and **Scheduled tasks** views,
+   and thread-level usage. Open a completed execution thread to see the steps,
+   approvals, and result. Clear filters and refresh if a run is missing; usage
+   can lag. If you can't access this page, see
+   [Monitor agent usage](https://learn.microsoft.com/azure/sre-agent/monitor-agent-usage).
+
+When the active-flow limit is reached, chat and actions stop until allowance is
+available again. The fixed charge continues while the agent exists.
+
+## 11. Explore more capabilities (optional)
+
+- **Scope and logs:** Reopen the setup wizard and inspect other scope and log
+  connector options without adding access.
+- **App Service Health check:** Ask the agent to inspect the current setting
+  and explain how `/api/health` differs from verifying product search. Don't
+  approve a write.
+- **Live Report versions and sharing:** Open the version picker. Versions
+  preserve layout and configuration, not historical telemetry. Try **Copy link
+  to report**; sharing a link doesn't grant access.
+- **Detailed usage:** Filter **Consumption by thread**, open a completed run,
+  and use **Download** to export the filtered rows. Leave the allowance unchanged
+  unless you're intentionally changing your own budget.
+- **Agent Canvas and Skill Builder:** Explore the builder and draft a reusable
+  web-service troubleshooting skill. Ask it to cover errors, latency, timeouts,
+  DNS/TLS, dependencies, recent changes, and user-visible recovery. Review before
+  creating or trying it; it shouldn't change application resources. A custom
+  agent can use that skill as a focused specialist.
+- **Connectors, tools, policies, and hooks:** A connector supplies authenticated
+  access, a tool performs an operation, a policy decides when it can run, and
+  a hook runs configured logic at a lifecycle point. Inspect the options; don't
+  broaden the lab's access.
+- **Incidents and triggers:** Inspect **Incidents > Triggers + response plans**.
+  An incident connection supplies alerts, a response plan routes them to the
+  appropriate specialist, and an HTTP trigger starts a workflow from an external
+  call. This setup doesn't connect an external incident platform. Keep callback
+  URLs private and don't add credentials just to explore the options.
+
+## Finish and clean up
+
+Before finishing, verify that `jacket` returns matching products and catalog
+browsing still works, you've opened the cost review's HTML result, you've used
+the live report and any available drill-downs, and you can explain which costs
+the AAU limit does and does not control.
+
+### Cleanup
+
+From the same clone, select the lab environment and run:
+
+```powershell
+azd env select caldova-lab
+azd down
+```
+
+Review the resource group before confirming deletion. Use the environment name
+you actually deployed. Check in Azure Portal that the **lab resource group** and
+the agent are gone. Remove the fork's deployment setting with
+`gh variable delete CALDOVA_DEPLOYMENT --repo YOUR-GITHUB-OWNER/caldova-ignite-authoring`.
+If you connected GitHub just for this exercise, review and revoke the unused
+authorization in GitHub. Keep the fork if you want to retain your repair.
+
+---
 
 ## Architecture
 
@@ -19,6 +311,11 @@ dotnet run
 ```
 
 Then open `http://localhost:5000` (or the URL printed on startup).
+To reproduce the lab failure locally, set `Catalog__AsOfDate` to `2026-12-15`
+before running the app.
+
+To test the fork setup without making Azure or GitHub changes, run
+`pwsh -NoProfile -File tests\configure-fork.tests.ps1`.
 
 ## Features
 
@@ -58,6 +355,12 @@ teams move toward a **zero-ops** model, so engineers can spend less time
 firefighting and more time building.
 
 ## About the lab
+
+The walkthrough above is adapted from Microsoft's Ignite LAB720
+[SRE Agent guide](https://github.com/microsoft/ignite26-LAB720/blob/main/instructions/sre-agent.md)
+under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This
+adaptation uses your own accounts, adds Azure deployment and cleanup, and
+replaces the original lab VM and repository import with a GitHub fork.
 
 This lab was created by **Puneet Gupta** (Principal Software Engineer) and
 **Shamir Abdul Aziz** (Principal Product Manager), with help from Azure SRE Agent.
