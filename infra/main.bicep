@@ -2,7 +2,6 @@ targetScope = 'subscription'
 
 param environmentName string
 param location string
-param principalId string
 param githubRepository string = ''
 param githubSubject string = ''
 @allowed(['B1', 'P1v3'])
@@ -21,7 +20,6 @@ module lab './lab.json' = {
   scope: labGroup
   params: {
     environmentName: environmentName
-    principalId: principalId
     appServiceSku: appServiceSku
   }
 }
@@ -38,7 +36,5 @@ module pipeline './pipeline.bicep' = if (!empty(githubRepository)) {
 output AZURE_RESOURCE_GROUP string = labGroup.name
 output AZURE_WEB_APP_NAME string = lab.outputs.webAppName
 output SERVICE_WEB_ENDPOINT_URL string = lab.outputs.webAppUrl
-output AZURE_SRE_AGENT_NAME string = lab.outputs.sreAgentName
-output AZURE_SRE_AGENT_URL string = lab.outputs.sreAgentAccessUrl
 output AZURE_GITHUB_CLIENT_ID string = !empty(githubRepository) ? pipeline!.outputs.clientId : ''
 output AZURE_TENANT_ID string = tenant().tenantId

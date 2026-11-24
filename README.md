@@ -6,9 +6,14 @@ dashboard our team uses to browse the product catalog, search for items,
 review daily sales, and manage checkout and recommendations.
 
 This is the **Azure SRE Agent** module of Microsoft Ignite LAB720. Deploy the
-storefront in your own Azure subscription, investigate a deliberately broken
-product search, verify the fix, and build a cost review and a live health report.
+storefront (with a deliberately broken product search) in your own Azure
+subscription, create and configure an Azure SRE Agent for it, investigate and
+fix the failure, and build a cost review and a live health report.
 You don't need a lab virtual machine or an event account.
+
+`azd up` creates **only the broken lab environment** (web app and monitoring).
+You create and configure the SRE Agent yourself in steps 2–4, the same way you
+would for your own applications.
 
 ## 1. Fork the repository and deploy the lab
 
@@ -24,17 +29,19 @@ You don't need a lab virtual machine or an event account.
 - An Azure subscription where you can create resource groups, register resource
   providers, and assign Azure roles. Use **Owner**, or **Contributor** plus
   **Role Based Access Control Administrator** at subscription scope. You also
-  need quota for a Windows B1 App Service plan in an
-  [Azure SRE Agent region](https://learn.microsoft.com/azure/sre-agent/supported-regions).
+  need quota for a Windows B1 App Service plan. Creating the agent in step 2
+  needs **Role Based Access Control Administrator** or **User Access
+  Administrator** so it can be granted access to the lab resource group.
+- Network access to `*.azuresre.ai` and <https://sre.azure.com>.
 - An Azure tenant that allows GitHub Actions OpenID Connect (OIDC) sign-in from
   your fork. Some corporate tenants allow only repositories in approved GitHub
   enterprises.
 
 > [!IMPORTANT]
-> This lab creates **billable resources**, including a Basic App Service plan,
-> Application Insights availability tests, Log Analytics, and an Azure SRE Agent
-> with an always-on charge. Use a dedicated lab environment, not a production
-> resource group. Follow [cleanup](#cleanup) when you're done.
+> This lab creates **billable resources**: `azd up` creates a Basic App Service
+> plan, Application Insights availability tests, and Log Analytics. The SRE Agent
+> you create in step 2 has an always-on charge. Use a dedicated lab environment,
+> not a production resource group. Follow [cleanup](#cleanup) when you're done.
 
 From a directory outside an existing Git checkout, sign in once, then fork,
 clone, and deploy. If you already have a fork, clone it instead.
@@ -52,16 +59,14 @@ provisions the lab, publishes the storefront from your checkout, and links
 GitHub Actions to your fork. There are no secrets, workflow variables, or
 App Service deployment settings to enter manually. Choose a different
 environment name if the resource group already exists. If Azure reports a
-quota error, choose a region that supports SRE Agent and has Windows B1 quota
-in your subscription.
+quota error, choose a region with Windows B1 quota in your subscription.
 
 Use `azd env get-values` to find:
 
 | Output | What to do with it |
 | --- | --- |
 | `SERVICE_WEB_ENDPOINT_URL` | Open the storefront. Use this exact URL; the hostname is generated. |
-| `AZURE_SRE_AGENT_URL` | Open your agent, or find `AZURE_SRE_AGENT_NAME` at <https://sre.azure.com>. |
-| `AZURE_RESOURCE_GROUP` | Use this group when checking Azure scope or troubleshooting provisioning. |
+| `AZURE_RESOURCE_GROUP` | The lab resource group. Your SRE Agent will manage this group. |
 
 Open the storefront, select **Catalog**, and confirm that browsing works.
 Product-name search is deliberately broken. Leave it broken until exercise 7.
@@ -89,24 +94,47 @@ or a subscription in a tenant that permits your fork. You can still complete
 the lab without automatic deployment: apply the repair in your local checkout
 and run `azd deploy web` using your Azure sign-in.
 
-## 2. Open Azure SRE Agent
+## 2. Create the SRE Agent
 
-Sign in at <https://sre.azure.com> using the Azure account that deployed the lab.
-Open the agent named by `AZURE_SRE_AGENT_NAME`. Keep **Quickstart** open in the
-context wizard. If it has closed, look for **Operations hub > Overview >
-Complete setup**. If you can't see the agent, check your directory, subscription,
-and the **SRE Agent Administrator** assignment on this agent.
+1. Sign in at <https://sre.azure.com> (or search for **Azure SRE Agent** in the
+   [Azure portal](https://aka.ms/sreagent/portal)) using the Azure account that
+   deployed the lab.
+2. Select **Create** (or **+ New agent**).
+3. Under **Project details**, choose the same subscription and a **new**
+   resource group for the agent, for example `rg-caldova-sre`. Keep the agent
+   separate from the lab resource group so you can delete them independently.
+4. Under **Agent details**, enter a name such as `caldova-sre` and choose a
+   [supported region](https://learn.microsoft.com/azure/sre-agent/supported-regions).
+   The agent region doesn't need to match the lab region.
+5. Select **Choose resource groups**, check only your lab resource group
+   (`AZURE_RESOURCE_GROUP`, for example `rg-caldova-lab`), and select **Save**.
+   Select the checkbox, not the group link. Don't add the subscription or other
+   resource groups.
+6. Select **Create** and wait for the deployment to finish (a few minutes),
+   then open the agent.
 
-## 3. Review the Azure resources and logs
+If the create fails with an authorization error, ask a subscription owner for
+**Role Based Access Control Administrator** or **User Access Administrator**.
+See [Create an agent](https://learn.microsoft.com/azure/sre-agent/usage) for
+details.
 
-Under **Azure resources > Show details**, check that the managed scope is your
-lab resource group. Don't add the subscription or other resource groups. Under
-**Logs > Show details**, confirm **Application Insights** and **Log Analytics**
-are connected. Resource scope tells the agent what it can inspect; logs tell it
-what actually happened. Browse the app to generate traffic, and allow a few
-minutes for telemetry to arrive.
+## 3. Configure the agent's Azure resources and logs
 
-## 4. Connect your fork as source context
+When the agent opens, keep **Quickstart** open in the context wizard. If it has
+closed, look for **Operations hub > Overview > Complete setup**.
+
+1. Under **Azure resources > Show details**, check that the managed scope is
+   only your lab resource group.
+2. Under **Logs**, select **+** and connect **Application Insights**, choosing
+   `caldova-insights-…` in the lab resource group. Then connect **Log
+   Analytics**, choosing `caldova-logs-…`. Approve the access the wizard asks
+   for. Confirm both appear under **Logs > Show details**.
+
+Resource scope tells the agent what it can inspect; logs tell it what actually
+happened. Browse the app to generate traffic, and allow a few minutes for
+telemetry to arrive.
+
+## 4. Configure source context: connect your fork
 
 In the context wizard, select **Code > + > GitHub**. Paste your fork's GitHub URL,
 not the upstream URL. Choose **OAuth**, select **Sign in to GitHub**, and review
@@ -289,8 +317,9 @@ azd down
 ```
 
 Review the resource group before confirming deletion. Use the environment name
-you actually deployed. Check in Azure Portal that the **lab resource group** and
-the agent are gone. Remove the fork's deployment setting with
+you actually deployed. `azd down` doesn't delete the agent you created: delete
+it (or its resource group, for example `rg-caldova-sre`) in the Azure portal to
+stop its always-on charge. Check that both resource groups are gone. Remove the fork's deployment setting with
 `gh variable delete CALDOVA_DEPLOYMENT --repo YOUR-GITHUB-OWNER/caldova-ignite-authoring`.
 If you connected GitHub just for this exercise, review and revoke the unused
 authorization in GitHub. Keep the fork if you want to retain your repair.

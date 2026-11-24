@@ -8,7 +8,6 @@ $env:AZURE_RESOURCE_GROUP = 'rg-caldova-test'
 $env:AZURE_WEB_APP_NAME = 'test-web'
 $env:AZURE_GITHUB_CLIENT_ID = 'client'
 $env:SERVICE_WEB_ENDPOINT_URL = 'https://example.test'
-$env:AZURE_SRE_AGENT_URL = 'https://sre.example.test'
 $env:AZURE_GITHUB_REPOSITORY = ''
 
 function git {

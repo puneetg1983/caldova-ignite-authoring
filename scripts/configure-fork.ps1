@@ -76,4 +76,4 @@ if (-not $permissions.enabled) {
 Invoke-GitHub api --method PUT "repos/$name/actions/workflows/deploy.yml/enable"
 Invoke-GitHub variable set CALDOVA_DEPLOYMENT --repo $name --body $deployment
 Write-Host "GitHub Actions is linked to $name. A push to main deploys the app."
-Write-Host "Open the SRE Agent: $env:AZURE_SRE_AGENT_URL"
+Write-Host "Lab ready. Next, create your Azure SRE Agent at https://sre.azure.com (see README step 2)."

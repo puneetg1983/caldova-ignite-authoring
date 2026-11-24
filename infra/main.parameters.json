@@ -4,7 +4,6 @@
   "parameters": {
     "environmentName": { "value": "${AZURE_ENV_NAME}" },
     "location": { "value": "${AZURE_LOCATION}" },
-    "principalId": { "value": "${AZURE_PRINCIPAL_ID}" },
     "githubRepository": { "value": "${AZURE_GITHUB_REPOSITORY=}" },
     "githubSubject": { "value": "${AZURE_GITHUB_SUBJECT=}" },
     "appServiceSku": { "value": "${AZURE_APP_SERVICE_SKU=B1}" }
